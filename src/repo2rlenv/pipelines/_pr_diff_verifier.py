@@ -63,6 +63,7 @@ stays in lockstep with what we test.
 from __future__ import annotations
 
 import argparse
+import ast
 import difflib
 import json
 import math
@@ -76,19 +77,42 @@ import urllib.request
 # Parsing helpers (shared by multiple components)
 # ---------------------------------------------------------------------------
 
-_DIFF_HEADER_RE = re.compile(r"^diff --git a/(\S+) b/(\S+)$")
+# Git writes paths with spaces as they are and C-quotes non-ASCII ones.
+_QUOTED_GIT_PATH = r'"(?:\\.|[^"\\])*"'
+_DIFF_HEADER_RE = re.compile(
+    r"^diff --git (?:a/(?P<same>.+) b/(?P=same)"
+    rf"|(?:a/.+|{_QUOTED_GIT_PATH}) (?P<target>b/.+|{_QUOTED_GIT_PATH}))$"
+)
 _HUNK_HEADER_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 _FILE_MARKER_RE = re.compile(r"^(?:---|\+\+\+) ")
 _INDEX_RE = re.compile(r"^index ")
+
+
+def header_path(line: str) -> str | None:
+    """Return the ``b/<path>`` path of a ``diff --git`` line, None for other lines."""
+    m = _DIFF_HEADER_RE.match(line)
+    if m is None:
+        return None
+    if m.group("same"):
+        return m.group("same")
+    path = m.group("target")
+    if path.startswith('"'):
+        try:
+            path = ast.literal_eval(path)
+            # Octal escapes are the UTF-8 bytes of the path.
+            path = path.encode("latin-1").decode("utf-8")
+        except (SyntaxError, ValueError):
+            pass
+    return path.removeprefix("b/")
 
 
 def file_paths(diff: str) -> set[str]:
     """Return the set of ``b/<path>`` paths touched by a unified diff."""
     paths: set[str] = set()
     for line in diff.splitlines():
-        m = _DIFF_HEADER_RE.match(line)
-        if m:
-            paths.add(m.group(2))
+        path = header_path(line)
+        if path is not None:
+            paths.add(path)
     return paths
 
 
@@ -99,9 +123,9 @@ def hunk_ranges(diff: str) -> dict[str, list[tuple[int, int]]]:
     out: dict[str, list[tuple[int, int]]] = {}
     current_file: str | None = None
     for line in diff.splitlines():
-        m = _DIFF_HEADER_RE.match(line)
-        if m:
-            current_file = m.group(2)
+        path = header_path(line)
+        if path is not None:
+            current_file = path
             out.setdefault(current_file, [])
             continue
         m = _HUNK_HEADER_RE.match(line)

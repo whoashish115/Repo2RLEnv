@@ -56,6 +56,31 @@ def test_hunk_ranges_no_count_default_one() -> None:
     assert hunk_ranges(diff) == {"x": [(10, 10)]}
 
 
+@pytest.mark.parametrize(
+    ("header", "path"),
+    [
+        ("diff --git a/src/My Page.py b/src/My Page.py", "src/My Page.py"),
+        ("diff --git a/part b/app.py b/part b/app.py", "part b/app.py"),
+        ("diff --git a/old name.py b/new name.py", "new name.py"),
+        (r'diff --git "a/caf\303\251.py" "b/caf\303\251.py"', "caf\u00e9.py"),
+        (r'diff --git a/cafe.py "b/caf\303\251.py"', "caf\u00e9.py"),
+    ],
+)
+def test_paths_with_spaces_and_quotes(header: str, path: str) -> None:
+    diff = f"{header}\n@@ -1 +1 @@\n-old\n+new\n"
+    assert file_paths(diff) == {path}
+    assert hunk_ranges(diff) == {path: [(1, 1)]}
+    assert format_valid(diff) == 1.0
+
+
+def test_missing_file_with_a_space_lowers_the_score() -> None:
+    hunk = "@@ -10 +10 @@\n-old\n+new\n"
+    predicted = f"diff --git a/app.py b/app.py\n{hunk}"
+    oracle = f"{predicted}diff --git a/my page.py b/my page.py\n{hunk}"
+    assert file_targeting(oracle, predicted) == pytest.approx(2 / 3)
+    assert region_overlap(oracle, predicted) == 0.5
+
+
 # ---------------------------------------------------------------------------
 # format_valid
 # ---------------------------------------------------------------------------

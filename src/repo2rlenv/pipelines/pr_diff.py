@@ -670,15 +670,15 @@ _DOC_PATH_RE = re.compile(r"(?:^|/)(?:docs?|examples?)/|\.(?:md|rst|txt)$", re.I
 
 def _diff_changed_files(diff: str) -> list[str]:
     """Extract b/ file paths from a unified diff."""
+    from repo2rlenv.pipelines._pr_diff_verifier import header_path
+
     out: list[str] = []
     seen: set[str] = set()
     for line in diff.splitlines():
-        m = re.match(r"^diff --git a/(\S+) b/(\S+)$", line)
-        if m:
-            p = m.group(2)
-            if p not in seen:
-                seen.add(p)
-                out.append(p)
+        p = header_path(line)
+        if p is not None and p not in seen:
+            seen.add(p)
+            out.append(p)
     return out
 
 

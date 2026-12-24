@@ -28,11 +28,13 @@ from repo2rlenv.pipelines.pr_diff import (
     _build_instruction,
     _harbor_content_hash,
     _pr_diff_aux_files,
+    _quality_filter,
     _strip_info_leak,
     build_pr_diff_environment_dockerfile,
     build_pr_diff_eval_script,
     migrate_pr_diff_task,
 )
+from repo2rlenv.spec.options import PRDiffOptions
 
 
 def _pr(*, title: str = "Fix the bug", body: str = "") -> PullRequestSummary:
@@ -50,6 +52,26 @@ def _pr(*, title: str = "Fix the bug", body: str = "") -> PullRequestSummary:
         url="https://github.com/example/repo/pull/1",
         changed_files=["a.py"],
     )
+
+
+# ---------------------------------------------------------------------------
+# _quality_filter
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("headers", "reason"),
+    [
+        (["a/src/My Page.py b/src/My Page.py"], None),
+        (["a/README.md b/README.md", "a/src/My Page.py b/src/My Page.py"], None),
+        (["a/user guide.md b/user guide.md"], "docs_only_diff"),
+        ([r'"a/caf\303\251.md" "b/caf\303\251.md"'], "docs_only_diff"),
+    ],
+)
+def test_quality_filter_sees_paths_with_spaces_and_quotes(headers, reason) -> None:
+    hunk = "@@ -1,2 +1,2 @@\n-a\n-b\n+c\n+d\n"
+    diff = "".join(f"diff --git {header}\n{hunk}" for header in headers)
+    assert _quality_filter(_pr(body="The page crashes."), diff, PRDiffOptions()) == reason
 
 
 # ---------------------------------------------------------------------------
